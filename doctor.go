@@ -54,6 +54,10 @@ func doctorCommand(args []string, out io.Writer) error {
 
 	rolesLine, modelLine := rolesCheck()
 	checks := []check{versionCheck(client), herdr, ghCheck(), workerTokenCheck(), approversCheck(), eventsCheck(), rolesLine, modelLine, lessonsCheck()}
+	// A configuration that does not load is already the roles line's to report.
+	if config, err := roles.Load(); err == nil && config != nil && config.MaxOpen > 0 {
+		checks = append(checks, wipCheck(config))
+	}
 
 	// Nothing below the checks is answerable without herdr, and saying so once
 	// is better than four repetitions of the same cause.
@@ -510,6 +514,20 @@ func modelCheck(config *roles.Config) check {
 	}
 	return check{name: "model", value: "unset", state: stateWarn,
 		note: "workers inherit your default model; set default_model in " + roles.Path()}
+}
+
+// wipCheck is the count `start` compares with max_open.
+func wipCheck(config *roles.Config) check {
+	open, err := openWorktrees(config.OpenRoots)
+	if err != nil {
+		return check{name: "wip", value: "unknown", state: stateFail, note: err.Error()}
+	}
+	c := check{name: "wip", value: fmt.Sprintf("%d of %d", len(open), config.MaxOpen), state: stateOK,
+		note: "linked worktrees under open_roots"}
+	if len(open) >= config.MaxOpen {
+		c.state, c.note = stateWarn, "at max_open, so start refuses"
+	}
+	return c
 }
 
 // repositories reads what herdr currently holds. The scope is herdr's open

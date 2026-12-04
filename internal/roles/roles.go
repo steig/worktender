@@ -64,6 +64,11 @@ type Config struct {
 	DefaultModel string          `json:"default_model"`
 	Labels       []LabelRule     `json:"labels"`
 	Roles        map[string]Role `json:"roles"`
+	// MaxOpen is how many linked worktrees, counted from git across the
+	// repositories under OpenRoots, `start` refuses at. 0 is no cap.
+	MaxOpen int `json:"max_open"`
+	// OpenRoots are directories whose immediate children are main checkouts.
+	OpenRoots []string `json:"open_roots"`
 }
 
 // LabelRule maps an issue label to a role. Match is a label name, or a prefix
@@ -205,6 +210,18 @@ func (c *Config) validate() error {
 	}
 	if c.DefaultModel != "" && !modelName.MatchString(c.DefaultModel) {
 		return fmt.Errorf("default_model: %q is not a model name", c.DefaultModel)
+	}
+	if c.MaxOpen < 0 {
+		return fmt.Errorf("max_open: %d is below 0, which is no cap", c.MaxOpen)
+	}
+	// A cap with nowhere to count would read 0 forever and look like it works.
+	if c.MaxOpen > 0 && len(c.OpenRoots) == 0 {
+		return errors.New("max_open needs open_roots, the directories to count worktrees under")
+	}
+	for i, d := range c.OpenRoots {
+		if d != "~" && !strings.HasPrefix(d, "~/") && !filepath.IsAbs(d) {
+			return fmt.Errorf("open_roots[%d]: %q is not an absolute or ~ path", i, d)
+		}
 	}
 	if c.DefaultRole != "" {
 		if _, ok := c.Roles[c.DefaultRole]; !ok {

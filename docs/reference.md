@@ -40,6 +40,9 @@ right question first:
   and an origin that cannot be reached leaves drift reported as unknown rather
   than as fine.
 
+With `max_open` set, a `wip` line gives the open worktree count against it; see
+[A cap on open work](roles.md#a-cap-on-open-work).
+
 It also warns while workers share your `gh` token; see
 [Giving workers their own GitHub token](#giving-workers-their-own-github-token).
 It warns while `WORKTENDER_APPROVERS` is unset, or names nobody; see
