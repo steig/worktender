@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -15,9 +16,9 @@ import (
 	"github.com/steig/worktender/internal/safetext"
 )
 
-// errAtCap marks the refusal that every later start would meet too, so factory
+// errWIPCap marks a refusal that every later start would meet too, so factory
 // can tell it from a refusal that belongs to one issue.
-var errAtCap = errors.New("at the WIP cap")
+var errWIPCap = errors.New("WIP cap")
 
 // openWorktrees is every linked worktree of every repository that is an
 // immediate child of one of roots, sorted by path.
@@ -48,6 +49,13 @@ func openWorktrees(roots []string) ([]gitx.Worktree, error) {
 			}
 			list, err := gitx.Worktrees(repo)
 			if err != nil {
+				// git ran and refused this directory, which a retry will not
+				// change: somebody has to remove or repair it.
+				var exit *exec.ExitError
+				if errors.As(err, &exit) {
+					return nil, withCode(exitNeedsHuman, fmt.Errorf("%w: cannot count the worktrees of %s; remove or repair it: %s",
+						errWIPCap, safetext.Escape(repo), safetext.Escape(strings.TrimSpace(string(exit.Stderr)))))
+				}
 				return nil, fmt.Errorf("count open worktrees: %w", err)
 			}
 			for _, w := range list {
@@ -86,5 +94,5 @@ func checkWIPCap(config *roles.Config) error {
 		fmt.Fprintf(&list, "\n  %s (%s)", safetext.Escape(w.Path), safetext.Escape(branch))
 	}
 	return withCode(exitNeedsHuman, fmt.Errorf("%w: %d worktrees open and max_open is %d in %s; remove one or raise max_open:%s",
-		errAtCap, len(open), config.MaxOpen, config.Path, list.String()))
+		errWIPCap, len(open), config.MaxOpen, config.Path, list.String()))
 }

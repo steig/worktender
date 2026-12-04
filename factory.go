@@ -261,8 +261,8 @@ func factoryCommand(args []string, out io.Writer) error {
 			// issue would make the oldest problem everybody's problem. A failure
 			// of the machine would fail every start after it, each of them maybe
 			// leaving a checkout behind, so the pass stops there.
-			// The WIP cap is exit 3 too, and refuses every issue alike.
-			if exitCode(err) == exitEnvironment || errors.Is(err, errAtCap) {
+			// The WIP cap's refusals are exit 3 too, and meet every issue alike.
+			if exitCode(err) == exitEnvironment || errors.Is(err, errWIPCap) {
 				break
 			}
 			continue

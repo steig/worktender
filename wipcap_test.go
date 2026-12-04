@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -90,11 +91,41 @@ func TestStartRunsBelowTheWIPCapAndWithNone(t *testing.T) {
 func TestStartFailsWhenAnOpenRootCannotBeRead(t *testing.T) {
 	repo := herdrtest.NewRepo(t)
 	server := fakeStart(t, repo, "w9", "w9:p1", "working")
+	herdrtest.FakeGh(t, `echo '{"number":42,"title":"Do it","labels":[]}'`)
 	capAt(t, 5, filepath.Join(t.TempDir(), "gone"))
 
 	err := startCommand([]string{"42", "--repo", repo.Root}, &strings.Builder{})
 	if exitCode(err) != exitEnvironment || !strings.Contains(err.Error(), "open_roots") {
 		t.Errorf("exit %d (%v), want exitEnvironment naming open_roots", exitCode(err), err)
+	}
+	if got := createdBranches(server); len(got) != 0 {
+		t.Errorf("created %v", got)
+	}
+}
+
+// A sibling whose main checkout was deleted makes git exit 128 until somebody
+// removes it, so it asks for a person and factory stops there.
+func TestAWorktreeGitCannotListRefusesForAHuman(t *testing.T) {
+	repo := herdrtest.NewRepo(t)
+	server, _ := factoryFleet(t, repo, nil, []queued{{5, "Five", nil}, {6, "Six", nil}})
+	root, _, sibling := siblingRepo(t, "orphan")
+	if err := os.RemoveAll(filepath.Join(root, "house")); err != nil {
+		t.Fatal(err)
+	}
+	capAt(t, 5, root)
+
+	var out strings.Builder
+	err := factoryCommand([]string{"--max", "2"}, &out)
+	if got := exitCode(err); got != exitNeedsHuman {
+		t.Fatalf("exit %d (%v), want exitNeedsHuman\n%s", got, err, out.String())
+	}
+	for _, want := range []string{sibling + "; remove or repair it", "fatal: gitfile does not point to a valid repository"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not say %q", err, want)
+		}
+	}
+	if strings.Contains(out.String(), "#6") {
+		t.Errorf("the pass should stop at #5:\n%s", out.String())
 	}
 	if got := createdBranches(server); len(got) != 0 {
 		t.Errorf("created %v", got)
@@ -112,7 +143,7 @@ func TestFactoryStopsAtTheFirstStartTheCapRefuses(t *testing.T) {
 	if got := exitCode(err); got != exitNeedsHuman {
 		t.Fatalf("exit %d (%v), want exitNeedsHuman\n%s", got, err, out.String())
 	}
-	if !strings.Contains(out.String(), "skipped #5: at the WIP cap") || strings.Contains(out.String(), "#6") {
+	if !strings.Contains(out.String(), "skipped #5: WIP cap") || strings.Contains(out.String(), "#6") {
 		t.Errorf("the pass should report #5 and stop:\n%s", out.String())
 	}
 	if got := createdBranches(server); len(got) != 0 {
@@ -148,7 +179,7 @@ func TestDoctorCountsOpenWorktreesAgainstTheCap(t *testing.T) {
 func TestConfigRefusesACapItCannotCount(t *testing.T) {
 	for config, want := range map[string]string{
 		`{"max_open": 3}`:                         "max_open needs open_roots",
-		`{"max_open": -1}`:                        "max_open",
+		`{"max_open": -1}`:                        "below 0",
 		`{"max_open": 3, "open_roots": ["home"]}`: "open_roots[0]",
 	} {
 		if _, err := roles.Parse("config.json", []byte(config)); err == nil || !strings.Contains(err.Error(), want) {

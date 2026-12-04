@@ -62,6 +62,9 @@ the material its role promised.
 { "max_open": 10, "open_roots": ["~/home"] }
 ```
 
+`open_roots` lists the **parent** of your checkouts: for a root that is itself a
+repository, only its immediate children are scanned.
+
 Before it creates anything, `worktender start` asks git for the worktrees of
 every repository that is an immediate child of an `open_roots` directory. Every
 linked worktree counts: hand-made, detached, merged, or deleted from disk and
@@ -73,8 +76,9 @@ a worktree or raise `max_open`.
   --dry-run` does not check it.
 - Only repositories under `open_roots` are counted, including when the one you
   are starting in is elsewhere.
-- A root or repository that cannot be read fails the start (exit 2) rather than
-  counting as empty.
+- Nothing unreadable counts as empty. A directory git cannot list, such as a
+  worktree whose main checkout was deleted, refuses with exit 3 and names it; a
+  root that cannot be read fails with exit 2.
 - `rework` is not capped.
 - Two starts run at the same moment can both pass.
 
