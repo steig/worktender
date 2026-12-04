@@ -120,6 +120,13 @@ func startCommand(args []string, out io.Writer) error {
 
 	fmt.Fprintf(notes, "repository: %s\n", s.root)
 
+	if err := checkWIPCap(config); err != nil {
+		if wErr := emit(doc.finish(err)); wErr != nil {
+			return wErr
+		}
+		return err
+	}
+
 	issue, err := issueFor(s.root, number)
 	if err != nil {
 		if wErr := emit(doc.finish(err)); wErr != nil {

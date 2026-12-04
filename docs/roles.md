@@ -48,11 +48,38 @@ changes: no role, the brief `start` has always typed, and `launch: null` in
 | `labels` | Rules from an issue label to a role. `match` is a label, or a prefix ending in a single `*`. |
 | `default_role` | The role when neither the flag nor a label chose one. Omit it to keep bare starts. |
 | `default_model` | The model when neither `--model` nor a `model:` label chose one, for a role with no agent. Omit it and workers run on claude's default. |
+| `max_open` | `start` refuses once this many linked worktrees are open. Omitted or 0 is no cap. See [A cap on open work](#a-cap-on-open-work). |
+| `open_roots` | Directories whose immediate children are main checkouts, counted for `max_open`. Absolute or `~` paths. |
 
 Unknown keys, an unknown brief style, a label or default naming no role, and an
 agent name that is not a plain name are all refused, naming the file and key. A
 misspelt `add_dir` that silently did nothing would be a worker started without
 the material its role promised.
+
+## A cap on open work
+
+```json
+{ "max_open": 10, "open_roots": ["~/home"] }
+```
+
+Before it creates anything, `worktender start` asks git for the worktrees of
+every repository that is an immediate child of an `open_roots` directory. Every
+linked worktree counts: hand-made, detached, merged, or deleted from disk and
+not yet pruned. The main checkout does not. At `max_open` or above, `start`
+exits 3 and lists each one by path and branch. There is no override flag; remove
+a worktree or raise `max_open`.
+
+- `factory` stops its pass at the first start the cap refuses. `factory
+  --dry-run` does not check it.
+- Only repositories under `open_roots` are counted, including when the one you
+  are starting in is elsewhere.
+- A root or repository that cannot be read fails the start (exit 2) rather than
+  counting as empty.
+- `rework` is not capped.
+- Two starts run at the same moment can both pass.
+
+`max_open` without `open_roots` is refused. `worktender doctor` prints the count
+as `wip  4 of 10`.
 
 ## How a role is chosen
 
