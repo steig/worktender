@@ -6,6 +6,20 @@ Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 install` tracks branch HEAD rather than a tag — the version in
 `herdr-plugin.toml` is what the no-Go install path pins its download to.
 
+## [0.31.0] — 2026-12-03
+
+### Added
+
+- **`start` refuses past a WIP cap counted across repositories.** (#387)
+  Two config keys: `max_open` and `open_roots`. Every linked worktree of every
+  repository directly under an `open_roots` directory counts, hand-made ones
+  included.
+  At or above `max_open`, `start` exits 3 before creating anything and lists the
+  open worktrees. A worktree git cannot list also exits 3 and names it.
+  `factory` stops at the first start the cap refuses. `doctor` shows the count
+  against `max_open`.
+  With `max_open` unset, nothing changes.
+
 ## [0.30.0] — 2026-11-04
 
 ### Added
