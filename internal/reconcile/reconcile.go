@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/steig/worktender/internal/gitx"
+	"github.com/steig/worktender/internal/reportstatus"
 )
 
 // PRState is a pull request's state as gh reports it.
@@ -144,11 +145,6 @@ type PaneReport struct {
 	// otherwise must stop a close rather than be skipped over.
 	Unreadable bool
 }
-
-// reportDone is the report status a worker gives once its work is finished.
-// Spelled here rather than imported because the envelope belongs to the main
-// package and the reconciler reads facts, not formats.
-const reportDone = "done"
 
 // Kind is what an Action asks the executor to do.
 type Kind string
@@ -495,7 +491,7 @@ func closable(state State, ws Workspace) (ghostClose, string) {
 		case worker != nil:
 			return ghostClose{}, "more than one report"
 		}
-		if r.Status != reportDone || r.PR == 0 || r.PRState != PRMerged ||
+		if r.Status != reportstatus.Done || r.PR == 0 || r.PRState != PRMerged ||
 			r.PRHead == "" || checkoutDir(r.PRHead) != filepath.Base(ws.CheckoutPath) {
 			return ghostClose{}, "not a merged finish"
 		}

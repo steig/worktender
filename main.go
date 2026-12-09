@@ -25,7 +25,7 @@ import (
 
 // commands is every subcommand run dispatches, and the source usage is built
 // from. One list rather than two, so usage cannot drift from what exists.
-var commands = []string{"ls", "doctor", "update", "approve", "draft", "start", "rework", "factory", "verify", "sync", "dispatch", "prune", "prune-apply", "report", "gate", "pr-feedback", "review", "refocus", "inbox", "stats", "lessons", "on-event", "startup", "version"}
+var commands = []string{"ls", "attention", "doctor", "update", "approve", "draft", "start", "rework", "factory", "verify", "sync", "dispatch", "prune", "prune-apply", "report", "gate", "pr-feedback", "review", "refocus", "inbox", "stats", "lessons", "on-event", "startup", "version"}
 
 var usage = "usage: worktender <" + strings.Join(commands, "|") + ">"
 
@@ -46,6 +46,9 @@ func releaseLock(lock *repolock.Lock, out io.Writer) {
 var handlers = map[string]func(args []string, out io.Writer) error{
 	"ls":   lsCommand,
 	"list": lsCommand,
+	// The rows of ls whose worker needs a person, one line each; --watch
+	// keeps it open for herdr's overlay pane.
+	"attention": attentionCommand,
 	// Read-only, takes no lock, works from outside a repository.
 	"doctor": doctorCommand,
 	// Moves this plugin's own install forward; touches no repository of the

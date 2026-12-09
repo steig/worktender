@@ -14,6 +14,7 @@ import (
 
 	"github.com/steig/worktender/internal/gitx"
 	"github.com/steig/worktender/internal/herdrapi"
+	"github.com/steig/worktender/internal/reportstatus"
 )
 
 // Collector gathers the facts Reconcile needs. Every field is injectable so
@@ -168,7 +169,7 @@ func (c *Collector) readGhostReports(state *State) {
 				c.warnf("could not read the report on pane %s: %v; leaving workspace %s open\n", pane, err, ws.ID)
 				r = PaneReport{Unreadable: true}
 			}
-			if r.Found && r.Status == reportDone && r.PR != 0 && c.LookupPRNumber != nil {
+			if r.Found && r.Status == reportstatus.Done && r.PR != 0 && c.LookupPRNumber != nil {
 				pr, seen := asked[r.PR]
 				if !seen {
 					pr.state, pr.head = c.LookupPRNumber(r.PR)

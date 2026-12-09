@@ -12,6 +12,7 @@ import (
 
 	"github.com/steig/worktender/internal/gitx"
 	"github.com/steig/worktender/internal/jsonout"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/safetext"
 )
 
@@ -27,7 +28,7 @@ import (
 
 // reportStatuses is the closed set a worker may report. Anything else is an
 // error rather than a value passed through.
-var reportStatuses = []string{"planned", "blocked", "done"}
+var reportStatuses = reportstatus.All
 
 // isReportStatus reports whether s is one of the statuses a worker may claim.
 // The gate's predicate is defined over the same closed set.
@@ -230,4 +231,4 @@ func parseShaValue(raw string) (string, bool) {
 // missing marks an empty slot, the same dash `worktender ls` prints for one.
 const missing = "-"
 
-const reportUsage = "usage: worktender report --status planned|blocked|done [--pr N] --note <text>"
+const reportUsage = "usage: worktender report --status " + reportstatus.Alternation + " [--pr N] --note <text>"

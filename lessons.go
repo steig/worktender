@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/steig/worktender/internal/reconcile"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/roles"
 	"github.com/steig/worktender/internal/safetext"
 )
@@ -377,7 +378,7 @@ func failedThenFixed(d *statsDispatch) (pivot time.Time, ok bool) {
 	}
 	var dones []time.Time
 	for _, r := range d.reports {
-		if r.Status == "done" {
+		if r.Status == reportstatus.Done {
 			if at, err := time.Parse(time.RFC3339Nano, r.At); err == nil {
 				dones = append(dones, at)
 			}
@@ -471,7 +472,7 @@ func lessonsPropose(args []string, out io.Writer) error {
 
 		dones := 0
 		for _, r := range d.reports {
-			if r.Status == "done" {
+			if r.Status == reportstatus.Done {
 				dones++
 			}
 		}

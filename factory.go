@@ -18,6 +18,7 @@ import (
 	"github.com/steig/worktender/internal/gitx"
 	"github.com/steig/worktender/internal/herdrapi"
 	"github.com/steig/worktender/internal/jsonout"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/roles"
 	"github.com/steig/worktender/internal/wt"
 )
@@ -375,7 +376,7 @@ func busyWorkers(rows []wt.Row) int {
 		case "", herdrapi.AgentStatusUnknown:
 			continue
 		}
-		if r := row.Report; r != nil && r.Err == nil && r.Found && r.Status == "done" {
+		if r := row.Report; r != nil && r.Err == nil && r.Found && r.Status == reportstatus.Done {
 			continue
 		}
 		n++

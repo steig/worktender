@@ -16,6 +16,7 @@ import (
 
 	"github.com/steig/worktender/internal/gitx"
 	"github.com/steig/worktender/internal/herdrapi"
+	"github.com/steig/worktender/internal/jsonout"
 	"github.com/steig/worktender/internal/wt"
 )
 
@@ -41,7 +42,7 @@ import (
 // rounds are counted per PR, and news past the cap is not typed at all. It is
 // printed as a CAPPED line instead, which the watch mod raises to the human.
 
-const prFeedbackUsage = "usage: worktender pr-feedback [--repo <path>] [--max-rounds <n>]"
+const prFeedbackUsage = "usage: worktender pr-feedback [--repo <path>] [--max-rounds <n>] [--json]"
 
 // prFeedbackRoundsDefault is how many notices one PR's worker gets before its
 // news goes to a human instead: one to fix what review or CI found, one more
@@ -58,6 +59,7 @@ func prFeedbackCommand(args []string, out io.Writer) error {
 	// the watch is willing to leave unattended, which is theirs to set where
 	// they turn the routing on.
 	maxRounds := fs.Int("max-rounds", prFeedbackRoundsDefault, "notices per PR before its news goes to a human instead; 0 sends none")
+	asJSON := jsonFlag(fs)
 
 	if err := fs.Parse(args); err != nil {
 		return usagef("%v; %s", err, prFeedbackUsage)
@@ -96,7 +98,22 @@ func prFeedbackCommand(args []string, out io.Writer) error {
 		return err
 	}
 
-	failed := runPRFeedback(s.client, s.root, rows, ghPRFeedback, state, *maxRounds, out)
+	// Text is printed as the pass goes, so a pass cut short still shows what
+	// it did. JSON is one document and waits for the end.
+	var outcomes []prFeedbackOutcome
+	say := func(o prFeedbackOutcome) { fmt.Fprintln(out, o.line()) }
+	if *asJSON {
+		say = func(o prFeedbackOutcome) { outcomes = append(outcomes, o) }
+	}
+	failed := runPRFeedback(s.client, s.root, rows, ghPRFeedback, state, *maxRounds, say)
+	// Written before the save and on a failed pass too: capped news is said
+	// only this once, and neither a branch gh could not answer for nor a
+	// state file that would not save unsays it.
+	if *asJSON {
+		if err := jsonout.Write(out, prFeedbackDocument(outcomes)); err != nil {
+			return err
+		}
+	}
 	// Saved even when a branch failed: the notices that did go out are said,
 	// and forgetting that would say them again next pass.
 	if err := state.save(path); err != nil {
@@ -269,11 +286,84 @@ func ghPRFeedback(root, branch string) (*prFeedback, error) {
 	return pr, nil
 }
 
-// runPRFeedback is one pass over the rows, returning how many branches gh
-// could not answer for. Split from the command so a test hands it a fake
+// prFeedbackOutcome is one thing a pass did about a branch. The text prints it
+// as a line and --json files it under its kind, so the two outputs cannot
+// disagree about what happened.
+type prFeedbackOutcome struct {
+	kind       prFeedbackKind
+	branch     string
+	pr, rounds int
+	// detail is the pane notified, the agent status that deferred, or the error.
+	detail string
+}
+
+type prFeedbackKind string
+
+const (
+	prNotified prFeedbackKind = "notified"
+	prDeferred prFeedbackKind = "deferred"
+	prCapped   prFeedbackKind = "capped"
+	prError    prFeedbackKind = "error"
+)
+
+func (o prFeedbackOutcome) line() string {
+	switch o.kind {
+	case prNotified:
+		return fmt.Sprintf("%s: PR #%d: notified %s", o.branch, o.pr, o.detail)
+	case prDeferred:
+		return fmt.Sprintf("%s: PR #%d has news; deferred, agent is %s", o.branch, o.pr, o.detail)
+	case prCapped:
+		return fmt.Sprintf("%s: PR #%d: CAPPED after %d feedback round(s); new feedback held for a human, not typed", o.branch, o.pr, o.rounds)
+	}
+	return o.branch + ": " + o.detail
+}
+
+func prFeedbackDocument(outcomes []prFeedbackOutcome) prFeedbackJSON {
+	doc := prFeedbackJSON{Notified: []prFeedbackPR{}, Deferred: []prFeedbackPR{}, Capped: []prFeedbackPR{}, Errors: []prFeedbackError{}}
+	for _, o := range outcomes {
+		pr := prFeedbackPR{Branch: o.branch, PR: o.pr, Rounds: o.rounds}
+		switch o.kind {
+		case prNotified:
+			doc.Notified = append(doc.Notified, pr)
+		case prDeferred:
+			doc.Deferred = append(doc.Deferred, pr)
+		case prCapped:
+			doc.Capped = append(doc.Capped, pr)
+		default:
+			doc.Errors = append(doc.Errors, prFeedbackError{Branch: o.branch, Error: o.detail})
+		}
+	}
+	return doc
+}
+
+// prFeedbackJSON is a pass as `pr-feedback --json` writes it: each line the
+// text would have printed, sorted by what happened. A branch with nothing new
+// is in none of them, as it prints nothing.
+type prFeedbackJSON struct {
+	Notified []prFeedbackPR    `json:"notified"`
+	Deferred []prFeedbackPR    `json:"deferred"`
+	Capped   []prFeedbackPR    `json:"capped"`
+	Errors   []prFeedbackError `json:"errors"`
+}
+
+// prFeedbackPR is one branch's PR and the rounds typed for it so far,
+// counting a notice typed in this pass.
+type prFeedbackPR struct {
+	Branch string `json:"branch"`
+	PR     int    `json:"pr"`
+	Rounds int    `json:"rounds"`
+}
+
+type prFeedbackError struct {
+	Branch string `json:"branch"`
+	Error  string `json:"error"`
+}
+
+// runPRFeedback is one pass over the rows, telling say what it did about each
+// branch and returning how many branches gh could not answer for. Split from the command so a test hands it a fake
 // lookup rather than a shell script per branch.
 func runPRFeedback(client *herdrapi.Client, root string, rows []wt.Row,
-	lookup func(root, branch string) (*prFeedback, error), state *prFeedbackState, maxRounds int, out io.Writer) int {
+	lookup func(root, branch string) (*prFeedback, error), state *prFeedbackState, maxRounds int, say func(prFeedbackOutcome)) int {
 	failed := 0
 	for _, row := range rows {
 		// The main checkout is the coordinator's, and a ghost has no branch.
@@ -283,7 +373,7 @@ func runPRFeedback(client *herdrapi.Client, root string, rows []wt.Row,
 		key := root + "\x00" + row.Branch
 		pr, err := lookup(root, row.Branch)
 		if err != nil {
-			fmt.Fprintf(out, "%s: %v\n", row.Branch, err)
+			say(prFeedbackOutcome{kind: prError, branch: row.Branch, detail: err.Error()})
 			failed++
 			continue
 		}
@@ -324,8 +414,7 @@ func runPRFeedback(client *herdrapi.Client, root string, rows []wt.Row,
 			}
 			seen.Failing = failing
 			state.Branches[key] = seen
-			fmt.Fprintf(out, "%s: PR #%d: CAPPED after %d feedback round(s); new feedback held for a human, not typed\n",
-				row.Branch, pr.Number, seen.Rounds)
+			say(prFeedbackOutcome{kind: prCapped, branch: row.Branch, pr: pr.Number, rounds: seen.Rounds})
 			continue
 		}
 
@@ -342,13 +431,14 @@ func runPRFeedback(client *herdrapi.Client, root string, rows []wt.Row,
 			status = info.Agent.AgentStatus
 		}
 		if status != herdrapi.AgentStatusIdle && status != herdrapi.AgentStatusDone {
-			fmt.Fprintf(out, "%s: PR #%d has news; deferred, agent is %s\n", row.Branch, pr.Number, status)
+			say(prFeedbackOutcome{kind: prDeferred, branch: row.Branch, pr: pr.Number, rounds: seen.Rounds, detail: string(status)})
 			continue
 		}
 
 		notice := prNotice(pr.Number, news, seen.Rounds+1 >= maxRounds)
 		if err := client.PaneSendText(row.PaneID, notice); err != nil {
-			fmt.Fprintf(out, "%s: PR #%d: type the notice into %s: %v\n", row.Branch, pr.Number, row.PaneID, err)
+			say(prFeedbackOutcome{kind: prError, branch: row.Branch,
+				detail: fmt.Sprintf("PR #%d: type the notice into %s: %v", pr.Number, row.PaneID, err)})
 			continue
 		}
 		// Said once the text is in the composer, whether or not the submit is
@@ -364,10 +454,10 @@ func runPRFeedback(client *herdrapi.Client, root string, rows []wt.Row,
 		state.Branches[key] = seen
 		recordLedger(ledgerEvent{Event: ledgerFeedback, Repository: root, Branch: row.Branch, PaneID: row.PaneID, PR: pr.Number})
 		if err := submitBrief(client, row.PaneID, notice); err != nil {
-			fmt.Fprintf(out, "%s: PR #%d: %v\n", row.Branch, pr.Number, err)
+			say(prFeedbackOutcome{kind: prError, branch: row.Branch, detail: fmt.Sprintf("PR #%d: %v", pr.Number, err)})
 			continue
 		}
-		fmt.Fprintf(out, "%s: PR #%d: notified %s\n", row.Branch, pr.Number, row.PaneID)
+		say(prFeedbackOutcome{kind: prNotified, branch: row.Branch, pr: pr.Number, rounds: seen.Rounds, detail: row.PaneID})
 	}
 	return failed
 }
@@ -541,10 +631,7 @@ type prSeen struct {
 // fallback: the mod runs this from a session's shell, where herdr injects no
 // HERDR_PLUGIN_STATE_DIR.
 func prFeedbackStatePath() (string, error) {
-	base := stateDir()
-	if base == "" {
-		base = defaultStateDir()
-	}
+	base := pluginStateDir()
 	if base == "" {
 		return "", withCode(exitEnvironment, errors.New(
 			"no plugin state directory: HERDR_PLUGIN_STATE_DIR is unset and no default location could be derived"))

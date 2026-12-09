@@ -10,9 +10,9 @@ export type Signal = {
 
 export type Approval = {
   issue: string
-  /** `worktender approve` output as printed, shown whether or not it parsed. */
+  /** What `worktender approve --json` printed, stderr first; shown when there is no preview. */
   output: string
-  /** The payload and hash parsed from `output`; null when it had no hash line. */
+  /** The payload and hash from its JSON document; null when it gave none. */
   shown: { payload: string; sha256: string } | null
   /** Set while Approve runs, so a second press does nothing. */
   pending: boolean

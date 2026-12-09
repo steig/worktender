@@ -3,18 +3,57 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/steig/worktender/internal/herdrtest"
 )
 
+var updateGolden = flag.Bool("update", false, "rewrite the golden files from what the commands print")
+
+// modTestdata holds the documents the worktender-watch mod parses. Its tests
+// load the same files, so a change to either side of the contract fails here
+// or there instead of in someone's session. Absolute, resolved before any test
+// moves into a fixture repository with t.Chdir.
+var modTestdata, _ = filepath.Abs("mods/worktender-watch/hooks/testdata")
+
+// goldenPrefix heads each golden file. The mod's test runner imports only
+// files named like code, so the document is a TypeScript module whose default
+// export is the JSON, which is a JavaScript expression as written.
+const goldenPrefix = "// Written by the Go suite (`go test -run <test> -update`): what the command\n" +
+	"// prints on stdout, exactly, after `export default `. Do not edit by hand.\nexport default "
+
+// assertGolden compares a command's stdout with the document in
+// modTestdata/name byte for byte. Run `go test -run <test> -update` to accept a
+// deliberate change, then run the mod's tests against it.
+func assertGolden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join(modTestdata, name)
+	if *updateGolden {
+		herdrtest.WriteFile(t, path, goldenPrefix+got)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read golden %s: %v", path, err)
+	}
+	want, ok := strings.CutPrefix(string(raw), goldenPrefix)
+	if !ok {
+		t.Fatalf("%s does not start with the golden header; regenerate it with -update", path)
+	}
+	if got != want {
+		t.Errorf("stdout differs from %s, which the watch mod is tested against:\n got: %s\nwant: %s", path, got, want)
+	}
+}
+
 // Every command that grew a --json must actually take it. A flag that parses
 // nowhere is the same as no flag, and each command owns its own flag set.
 func TestEveryJSONCommandAcceptsTheFlag(t *testing.T) {
 	repo := herdrtest.NewRepo(t)
 
-	for _, command := range []string{"ls", "doctor", "sync", "prune", "prune-apply", "stats"} {
+	for _, command := range []string{"ls", "doctor", "sync", "prune", "prune-apply", "stats", "pr-feedback"} {
 		t.Run(command, func(t *testing.T) {
 			// Pinned to a fixture repository, not just to an absent herdr. The
 			// degraded path falls back to the process working directory, so

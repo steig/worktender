@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/steig/worktender/internal/gitx"
+	"github.com/steig/worktender/internal/reportstatus"
 )
 
 // `gate --dagr` keeps a herdr-dagr run file current while the gate waits, so
@@ -241,7 +242,7 @@ func (e *dagrExport) reported(t gateTarget, r report) {
 	task.Unblock = ""
 	task.Note = ""
 	switch r.status {
-	case "done":
+	case reportstatus.Done:
 		a.State = "done"
 		a.EndedAt = stamp(e.now())
 		a.Progress = nil
@@ -250,7 +251,7 @@ func (e *dagrExport) reported(t gateTarget, r report) {
 			a.Outcome.Receipt = fmt.Sprintf("pr #%d", r.pr)
 		}
 		task.State = "done"
-	case "blocked":
+	case reportstatus.Blocked:
 		// The attempt is still alive; it is the task that cannot move. The party
 		// that can move it is whoever is sitting in the gate.
 		a.Progress = &dagrProgress{Note: "blocked: " + r.note}

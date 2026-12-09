@@ -35,13 +35,14 @@ session started in — about 20 ms — and from that draws three things:
 items back.
 
 `/wt approve <issue>` approves an issue without leaving Claude Code. It runs
-`worktender approve <issue>` with nothing on stdin, which prints the payload an
-agent would receive and its `sha256:` line, then declines. The payload opens in a
-pane as plain text, never rendered. **Approve** runs
+`worktender approve <issue> --json`, which prints the payload an agent would
+receive and its hash, and approves nothing (see [JSON](json.md#approve---json)).
+The payload opens in a pane as plain text, never rendered. **Approve** runs
 `worktender approve <issue> --sha256 <hash>` with the hash from that same
-output; if the issue changed since you read it, worktender refuses (exit 3) and
-approves nothing. **Cancel** closes the pane and runs nothing. If the output has
-no hash line, you see it raw and there is no Approve button.
+document; if the issue changed since you read it, worktender refuses (exit 3) and
+approves nothing. **Cancel** closes the pane and runs nothing. If approve fails or
+prints no document for that issue, you see its output raw and there is no
+Approve button.
 
 This makes approval convenient, not impossible for an agent. An agent in the
 same session can still run `worktender approve --yes`, or send keys to the pane
@@ -53,7 +54,7 @@ approve something.
 
 ## Routing PR feedback to workers
 
-With `prFeedback` on, each look also runs `worktender pr-feedback` in the
+With `prFeedback` on, each look also runs `worktender pr-feedback --json` in the
 session's repository. For every worktree whose branch has an open pull request,
 it asks `gh` for reviews, comments and checks, and when something is new since
 it last said anything, types one line into the pane of the worker on that
@@ -101,8 +102,9 @@ and tries again for as long as the PR is open, with nobody watching.
   last, and that if it cannot get the PR green and its reviews answered it should
   report `blocked` and say why.
 - **Past the cap, nothing is typed.** The pane is not typed into and not even
-  asked its status. `pr-feedback` prints a line for you instead, and the mod
-  shows it as a toast:
+  asked its status. `pr-feedback` prints a line for you instead, and lists the
+  PR under `capped` with `--json`, which is what the mod reads and shows as a
+  toast:
 
   ```
   186-roles: PR #42: CAPPED after 2 feedback round(s); new feedback held for a human, not typed
@@ -248,6 +250,31 @@ They answer the same question for different callers:
 
 Two sessions on one machine each running the mod will each announce the same
 report.
+
+## Without Claude Code
+
+`worktender attention` prints the same verdicts the band raises, one line per
+worktree: the branch, then `done` (with its pull request), `blocked`, or
+`needs-you` for an agent herdr has stopped at a prompt.
+
+```
+$ worktender attention --repo .
+/home/me/code/web
+  fix-login     done       PR #212
+  flaky-tests   blocked
+  docs-pass     needs-you
+```
+
+When nothing does, it says `nothing needs you in <repository>`. `--all-repos`
+reads every repository herdr has a worktree workspace open for. Like the band,
+it never prints a worker's note, and branch names are escaped before they reach
+the terminal. It needs herdr running: every verdict is a question about an agent
+in a pane.
+
+In herdr, the **Worktender: what needs me** action opens this as an overlay pane
+on the repository herdr's current workspace belongs to. Enter lists again; `q`
+closes it. The action runs `worktender attention --overlay`, and the pane runs
+`worktender attention --watch`, which you can also run in any terminal.
 
 ## Developing it
 

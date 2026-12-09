@@ -348,13 +348,22 @@ func paneReport(paneID string) (wt.Report, error) {
 	if err != nil {
 		return wt.Report{}, err
 	}
-	info, err := client.PaneGet(paneID)
-	if err != nil {
-		return wt.Report{}, err
+	return reportsVia(client)(paneID)
+}
+
+// reportsVia is paneReport through a client the caller already dialled. It is
+// the lookup for a command run from a plain shell, where HERDR_SOCKET_PATH is
+// unset and paneReport would fail on every pane.
+func reportsVia(client *herdrapi.Client) func(paneID string) (wt.Report, error) {
+	return func(paneID string) (wt.Report, error) {
+		info, err := client.PaneGet(paneID)
+		if err != nil {
+			return wt.Report{}, err
+		}
+		r, _, ok := decodeReport(info.Pane.Tokens)
+		if !ok {
+			return wt.Report{}, nil
+		}
+		return wt.Report{Found: true, Status: r.status, PR: r.pr, Note: r.note}, nil
 	}
-	r, _, ok := decodeReport(info.Pane.Tokens)
-	if !ok {
-		return wt.Report{}, nil
-	}
-	return wt.Report{Found: true, Status: r.status, PR: r.pr, Note: r.note}, nil
 }

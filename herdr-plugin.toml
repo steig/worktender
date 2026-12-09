@@ -52,8 +52,10 @@ command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "& .\\bin\
 
 # sync — adopt every worktree herdr has no workspace for, and staff every
 # workspace sitting there as a bare shell. Both are non-destructive, so they act
-# directly. Finished worktrees are only LISTED: a plugin action has no prompt
-# surface, so there is no confirmation step and pruning never happens here.
+# directly. Finished worktrees are only LISTED: an action's own output has no
+# prompt, so there is no confirmation step and pruning never happens here. A
+# plugin pane does have one (see `attention` below); nothing here uses it to
+# confirm a removal.
 [[actions]]
 id = "sync"
 title = "Worktender: sync worktrees"
@@ -96,6 +98,40 @@ id = "prune-apply-windows"
 title = "Worktender: prune (apply)"
 platforms = ["windows"]
 command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "& .\\bin\\worktender.exe prune-apply"]
+
+# attention — what needs a person: the worktrees whose worker reported done or
+# blocked, or that herdr has stopped at a prompt. The action itself only opens
+# the [[panes]] entry below, passing the repository from its invocation context
+# as WORKTENDER_ATTENTION_REPO; the pane lists, and Enter lists again.
+[[actions]]
+id = "attention"
+title = "Worktender: what needs me"
+platforms = ["linux", "macos"]
+command = ["./bin/worktender", "attention", "--overlay"]
+
+[[actions]]
+id = "attention-windows"
+title = "Worktender: what needs me"
+platforms = ["windows"]
+command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "& .\\bin\\worktender.exe attention --overlay"]
+
+# The pane the attention action opens. herdr closes it when the command exits,
+# on q or end of input, and gives focus back.
+[[panes]]
+id = "attention-pane"
+title = "Worktender: what needs me"
+placement = "overlay"
+platforms = ["linux", "macos"]
+command = ["./bin/worktender", "attention", "--watch"]
+
+[[panes]]
+id = "attention-pane-windows"
+title = "Worktender: what needs me"
+placement = "overlay"
+platforms = ["windows"]
+# No -NonInteractive here, unlike every other entry: this command reads the
+# keyboard, and -NonInteractive is for commands that never do.
+command = ["powershell", "-NoProfile", "-Command", "& .\\bin\\worktender.exe attention --watch"]
 
 # Startup — the one-shot herdr runs after the server is ready.
 #
@@ -163,7 +199,8 @@ command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "& .\\bin\
 # `herdr plugin log list` after it finishes, so a registered gate would block for
 # up to fifteen minutes and then deliver its answer somewhere its caller is not
 # looking, having never returned an exit code to anyone. `gate` is a command a
-# coordinating agent runs and waits on.
+# coordinating agent runs and waits on. A plugin pane would give it a screen,
+# but not a caller to return the exit code to.
 
 # A worktree herdr just created: adopt it and staff it.
 [[events]]

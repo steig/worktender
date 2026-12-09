@@ -258,6 +258,10 @@ the payload hashes to `<hex>` it approves without asking. If the issue changed
 since, it approves nothing and exits 3. `--sha256` takes 64 lowercase hex
 characters and cannot be combined with `--yes`.
 
+To show the payload somewhere else first, `worktender approve 42 --json` prints
+it and its sha256 as one document and approves nothing; see
+[JSON](json.md#approve---json). The watch mod's `/wt approve` works this way.
+
 From a tab with no TTY, such as a coordinator's, `worktender approve 42 --pane`
 opens a pane in the issue's herdr workspace and runs the plain
 `worktender approve 42` there, so you type `yes` at the prompt. It cannot be

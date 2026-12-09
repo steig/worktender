@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/steig/worktender/internal/herdrapi"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/safetext"
 )
 
@@ -62,7 +63,7 @@ func cutEscaped(s string, max int) string {
 var (
 	statusPrefix  = regexp.MustCompile(`^(?:… |! |✓ (?:PR \d+ )?)`)
 	namedByUs     = regexp.MustCompile(`^\S+ #\d+(?: |$)`)
-	statusMarkers = map[string]string{"planned": "… ", "blocked": "! ", "done": "✓ "}
+	statusMarkers = map[string]string{reportstatus.Planned: "… ", reportstatus.Blocked: "! ", reportstatus.Done: "✓ "}
 )
 
 // statusName re-prefixes a workspace name for a report. It reports false for a
@@ -73,7 +74,7 @@ func statusName(current string, r report) (string, bool) {
 		return "", false
 	}
 	marker := statusMarkers[r.status]
-	if r.status == "done" && r.pr > 0 {
+	if r.status == reportstatus.Done && r.pr > 0 {
 		marker += "PR " + strconv.Itoa(r.pr) + " "
 	}
 	return marker + base, true
