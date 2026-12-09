@@ -1,11 +1,13 @@
 ---
 name: coordinator
-description: Dispatch worktender slices to workers, verify reports, gate on done.
+description: Dispatch worktender slices to workers, verify reports, gate on done. Use once a concrete slice exists (bounded authoring work with a mechanical done condition, fit for an isolated worktree) to decide whether to dispatch it, then brief, gate and verify the worker. This skill makes the dispatch decision; the worktrees skill carries it out. Not for open-ended project discussion with no slice yet.
 ---
 
 # Coordinating worktender's agents
 
 **When to use:** Run as a coordinator over worktender-staffed herdr agents — dispatch a slice to a worker, verify rather than relay, and collect a fixed-slot report through a gate. Default to this posture once a concrete slice exists — bounded authoring work with a mechanical done condition, in an isolated worktree (see "When to dispatch, and when not to" below) — treating dispatch as the default move for that kind of work, not just when a dispatch decision has already been raised. Not for open-ended project discussion with no slice yet.
+
+This skill decides *whether* to dispatch. The worktrees skill covers creating, staffing and pruning the worktrees, and `herdr --skill` covers how the herdr CLI behaves (waits, prompts, pane reads); this file keeps only the herdr rules the dispatch loop depends on.
 
 You hold the decisions. Workers write the code. Your context is the scarce
 resource, and the entire pattern exists to keep other agents' output out of it.
