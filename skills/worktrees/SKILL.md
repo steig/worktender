@@ -1,11 +1,11 @@
 ---
 name: worktrees
-description: Manage git worktrees as herdr workspaces via worktender: list, staff, prune.
+description: Manage git worktrees as herdr workspaces via worktender: start, list, staff, adopt, prune. Use to carry out a dispatch the coordinator skill decided on, or when the user asks to create, list, staff or remove worktrees. Whether a slice should be dispatched at all is the coordinator skill's decision, not this one's.
 ---
 
 # Worktrees via the `steig.worktender` herdr plugin
 
-**When to use:** Drive git worktrees as herdr workspaces through the worktender plugin — list them, adopt orphans, staff empty workspaces with agents, and remove worktrees whose work has landed. Default to this once the work is bounded and isolable — a GitHub issue, or a task that would mean checking out a branch over existing work — preferring `worktender start <issue>` over working inline, not just when isolation or parallelism is explicitly requested. Not for open-ended project discussion with no dispatchable slice yet.
+**When to use:** Drive git worktrees as herdr workspaces through the worktender plugin — list them, adopt orphans, staff empty workspaces with agents, and remove worktrees whose work has landed. Whether a slice should be dispatched at all is the coordinator skill's call; this skill is how. For how the herdr CLI itself behaves (waits, prompts, pane reads), run `herdr --skill`.
 
 This plugin reconciles `git worktree list` against herdr's workspaces and agents:
 adopting checkouts herdr does not know about, staffing empty workspaces, and removing
