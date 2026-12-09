@@ -6,6 +6,17 @@ Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 install` tracks branch HEAD rather than a tag — the version in
 `herdr-plugin.toml` is what the no-Go install path pins its download to.
 
+## [0.33.0] — 2026-12-08
+
+### Changed
+
+- **The coordinator and worktrees skills no longer both trigger on a new
+  slice.** (#393) coordinator decides whether to dispatch, and its trigger
+  moves into its description. worktrees carries a dispatch out, or handles a
+  direct request to create, list, staff or remove worktrees. Its "prefer
+  `worktender start` over working inline" trigger is gone. Both point at
+  `herdr --skill` for how the herdr CLI behaves.
+
 ## [0.32.0] — 2026-12-08
 
 ### Added
