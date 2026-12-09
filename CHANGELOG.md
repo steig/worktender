@@ -6,6 +6,27 @@ Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
 install` tracks branch HEAD rather than a tag — the version in
 `herdr-plugin.toml` is what the no-Go install path pins its download to.
 
+## [0.32.0] — 2026-12-08
+
+### Added
+
+- **`worktender attention` and a herdr overlay pane.** (#391) It lists the
+  worktrees whose worker reported `done` or `blocked`, or that herdr has
+  stopped at a prompt. `--watch` lists again on Enter. The new action
+  "Worktender: what needs me" opens it in an overlay pane, so someone working
+  in herdr without Claude Code can see what needs them.
+- **`ls --json` rows carry `attention`:** `done`, `blocked`, `needs-you` or
+  null. It is null without `--reports` and when the report lookup failed.
+- **`approve --json`** shows the payload and its hash and approves nothing.
+- **`pr-feedback --json`** lists the PRs notified, deferred, capped and errored.
+
+### Changed
+
+- **worktender-watch 0.6.0 reads `attention`** instead of working it out, and
+  reads `approve` and `pr-feedback` as JSON. It needs worktender 0.32.0 and
+  says so when the binary is older. A worker that reported `done` and then sat
+  at a prompt now counts as "to review", not "blocked".
+
 ## [0.31.0] — 2026-12-03
 
 ### Added
