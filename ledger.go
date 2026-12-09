@@ -128,10 +128,7 @@ const (
 // ledgerPath is where the ledger lives, or an error when no state directory can
 // be named at all.
 func ledgerPath() (string, error) {
-	base := stateDir()
-	if base == "" {
-		base = defaultStateDir()
-	}
+	base := pluginStateDir()
 	if base == "" {
 		return "", withCode(exitEnvironment, errors.New(
 			"no plugin state directory: HERDR_PLUGIN_STATE_DIR is unset and no default location could be derived"))

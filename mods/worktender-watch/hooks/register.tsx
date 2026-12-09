@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Approval, Signal, Summary } from '../types'
-import { capped, describe, fresh, isWorker, parse, parseApprovalOutput, plain, signals, statusLine, summarise, wakePrompt } from './fleet'
+import { capped, describe, fresh, isWorker, outdated, parse, parseApprovePreview, plain, signals, statusLine, summarise, wakePrompt } from './fleet'
 
 const seen = atom({ plugin: 'worktender-watch', key: 'seen' } as const, null as string[] | null)
 const dismissed = atom({ plugin: 'worktender-watch', key: 'dismissed' } as const, [] as string[])
@@ -54,7 +54,7 @@ async function poll($: EngineInterface, cfg: Config): Promise<Look> {
     const now = signals(doc, self)
     const counts = summarise(doc, self)
     await update($, summary, () => counts)
-    $.ui.status(statusLine(counts))
+    $.ui.status(outdated(doc) ? 'wt: worktender is older than this watch; update it' : statusLine(counts))
 
     const announced = await read($, seen)
     // The first look in a session is a baseline: whatever was already
@@ -76,14 +76,14 @@ async function poll($: EngineInterface, cfg: Config): Promise<Look> {
     // branch, so it runs last and its failure costs only itself. It covers
     // the session's repository, whatever `scope` says.
     //
-    // A PR past its feedback cap is held back from its worker and printed as a
-    // CAPPED line; that is the human's to look at, so it becomes a toast.
-    // worktender prints it once per piece of held news, so it is not
+    // A PR past its feedback cap is held back from its worker and listed under
+    // `capped`; that is the human's to look at, so it becomes a toast.
+    // worktender lists it once per piece of held news, so it is not
     // de-duplicated here. It is read even from a pass that exited non-zero:
     // one branch gh could not answer for does not unsay another's.
     if (cfg.prFeedback) {
       const rounds = cfg.prFeedbackRounds === ROUNDS_DEFAULT ? [] : ['--max-rounds', String(cfg.prFeedbackRounds)]
-      const fb = await $.process.run([cfg.bin, 'pr-feedback', ...rounds], { cwd: cfg.cwd, timeoutMs: 120_000 })
+      const fb = await $.process.run([cfg.bin, 'pr-feedback', '--json', ...rounds], { cwd: cfg.cwd, timeoutMs: 120_000 })
       if (fb.exitCode !== 0) $.ui.log(`worktender-watch: pr-feedback exited ${fb.exitCode}`, { to: 'debug' })
       const held = capped(fb.stdout)
       if (held.length === 1) {
@@ -219,15 +219,16 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'wt' }, async ($, e) => {
     const [sub, issue] = e.args.trim().split(/\s+/)
     if (sub === 'approve') {
-      if (!/^\d+$/.test(issue ?? '')) return { text: 'usage: /wt approve <issue number>' }
-      // No stdin: approve prints the payload and its hash, then reads an empty
-      // answer and declines. Its exit code is 1 by design; the output is the point.
-      const run = await $.process.run([cfg.bin, 'approve', issue, '--repo', cfg.cwd ?? '.'], { cwd: cfg.cwd, timeoutMs: 30_000 })
-      const output = run.stdout || run.stderr
+      if (!issue || !/^\d+$/.test(issue)) return { text: 'usage: /wt approve <issue number>' }
+      // --json shows the payload and its hash and approves nothing. When it
+      // fails, its reason is on stderr, shown raw with no Approve button.
+      const run = await $.process.run([cfg.bin, 'approve', issue, '--repo', cfg.cwd ?? '.', '--json'], { cwd: cfg.cwd, timeoutMs: 30_000 })
+      const shown = run.exitCode === 0 ? parseApprovePreview(run.stdout, issue) : null
+      const output = run.stderr || run.stdout
       // Close, then replace the state, then open: an open pane redraws on the
       // state write, and would put the old title over the new body.
       await $.ui.close({ id: APPROVE_PANE })
-      await update($, approval, () => ({ issue, output: plain(output), shown: parseApprovalOutput(run.stdout), pending: false, result: null }))
+      await update($, approval, () => ({ issue, output: plain(output), shown, pending: false, result: null }))
       await $.ui.open({ id: APPROVE_PANE, title: `Approve #${issue}` })
       return { text: `Read the payload for #${issue} in the pane, then Approve or Cancel.` }
     }
@@ -298,7 +299,7 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column">
         <Text>{a.shown ? `${a.shown.payload}sha256: ${a.shown.sha256}` : a.output}</Text>
-        {a.shown ? null : <Text color="red">No sha256 line in that output, so there is nothing to approve.</Text>}
+        {a.shown ? null : <Text color="red">No payload and hash in that output, so there is nothing to approve.</Text>}
         {a.result ? <Text bold>{a.result}</Text> : null}
         <Box>
           {a.shown && !a.result && !a.pending ? (

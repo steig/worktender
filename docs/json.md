@@ -70,6 +70,7 @@ $ worktender ls --pr --json
       "agent_last_active": "2026-10-15T14:02:41Z",
       "pr": null,
       "report": null,
+      "attention": null,
       "dir": "worktender",
       "ghost": false
     },
@@ -83,6 +84,7 @@ $ worktender ls --pr --json
       "agent_last_active": null,
       "pr": { "state": null, "error": "gh pr list worktree/brave-valley: gh: To get started with GitHub CLI, please run: gh auth login" },
       "report": null,
+      "attention": null,
       "dir": "brave-valley-66f8",
       "ghost": false
     }
@@ -349,6 +351,30 @@ is cleared, and the half it should not have been writing down.
 Unlike `--pr` this works with `--all-repos`: the lookup is one herdr call
 against a pane herdr already named, so there is no wrong repository to ask.
 
+### `attention`, and why it is null without `--reports`
+
+`attention` is worktender's verdict on whether a row needs a person, so a
+consumer branches on one field instead of re-deriving it from two. The first
+that holds wins:
+
+| `attention` | Means |
+| --- | --- |
+| `"done"` | The worker reported `done`. Its pull request is in `report.pr`. |
+| `"blocked"` | The worker reported `blocked`. |
+| `"needs-you"` | No such report, and herdr has the agent `blocked`: stopped at a prompt nobody is there to answer, the one state no report will follow. |
+| `null` | None of those, the row has no branch or no pane, or its report lookup failed (`report.error`). |
+
+The report ranks first on purpose. A worker that reported `done` and then sat
+at a permission prompt is a pull request to review, not a stuck agent.
+
+**Without `--reports`, `attention` is `null` on every row**, including one
+herdr has `blocked`. Computing `needs-you` from herdr alone would answer
+differently for the same worker depending on a flag: a worker that reported
+`done` would read `needs-you` without `--reports` and `done` with it. A null
+`report` beside a null `attention` is the document saying no verdict was
+reached, not that nothing needs you. `doctor --json`'s `blocked` rows never run
+a report lookup, so theirs is always null.
+
 ## `ls --all-repos --json`
 
 Across repositories the answer is **grouped**, and `worktrees` is null:
@@ -373,6 +399,7 @@ $ worktender ls --all-repos --blocked --json
           "agent_last_active": "2026-10-15T11:09:03Z",
           "pr": null,
           "report": null,
+          "attention": null,
           "dir": "77-cross-repo",
           "ghost": false
         }
@@ -467,7 +494,7 @@ $ worktender doctor --json
       "worktrees": 3,
       "agents": { "working": 1, "blocked": 1, "idle": 1 },
       "blocked": [
-        { "main": false, "branch": "79-stuck", "workspace_id": "w7", "pane_id": null, "agent_status": "blocked", "agent_status_seq": null, "agent_last_active": null, "pr": null, "report": null, "dir": "79-stuck", "ghost": false }
+        { "main": false, "branch": "79-stuck", "workspace_id": "w7", "pane_id": null, "agent_status": "blocked", "agent_status_seq": null, "agent_last_active": null, "pr": null, "report": null, "attention": null, "dir": "79-stuck", "ghost": false }
       ]
     }
   ],
@@ -909,6 +936,54 @@ $ worktender verify 42 --repo . --json
 - **`base`** and **`head`** at the top are null when `verify` stopped before
   finding them, and `checks` is empty until both sides have run. The progress
   lines go to stderr.
+
+## `approve --json`
+
+```sh
+$ worktender approve 42 --json
+{
+  "issue": 42,
+  "payload": "worktender-approval v1\nissue: #42\ntitle: Fix the thing\n…\nend of body\n",
+  "sha256": "858c0f304c01e92a2cf6821c42f86c11c50f38e762c1860aaa484ac8109142b2"
+}
+```
+
+- **It approves nothing.** It is the preview: it asks nothing, posts nothing,
+  labels nothing, and exits 0. It does not combine with `--yes`, `--sha256` or
+  `--pane`.
+- **`payload`** is the text an agent would receive, byte for byte, with every
+  invisible or control character already escaped as `\u{...}`. Show it as plain
+  text, never rendered.
+- **`sha256`** is the hash of `payload`, the one `approve --sha256` checks. A
+  person who read the payload approves it with
+  `worktender approve 42 --sha256 <sha256>`, which refuses if the issue changed
+  since.
+- An issue whose Acceptance section does not parse has no payload: nothing is
+  written to stdout, the reason goes to stderr, and the exit code is 3.
+
+## `pr-feedback --json`
+
+```sh
+$ worktender pr-feedback --json
+{
+  "notified": [{ "branch": "186-roles", "pr": 188, "rounds": 1 }],
+  "deferred": [],
+  "capped": [{ "branch": "wip", "pr": 42, "rounds": 2 }],
+  "errors": []
+}
+```
+
+Each entry is a line the text would have printed. A branch with nothing new is
+in none of the lists.
+
+- **`notified`**: a notice was typed and submitted. **`deferred`**: there is
+  news, but the agent was not at its prompt, so the next pass tries again.
+- **`capped`**: the PR is past `--max-rounds` and its news was held for a human.
+  An entry appears once per piece of held news, as the CAPPED line does.
+- **`rounds`** is how many notices have been typed for that PR, counting one
+  typed in this pass.
+- **`errors`** is `{ "branch", "error" }` per branch that could not be checked or
+  typed into. The document is written even when the pass exits 2.
 
 ## Call the binary, not the action
 

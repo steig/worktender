@@ -397,6 +397,29 @@ func TestPRFeedbackStopsTypingAtTheCap(t *testing.T) {
 	}
 }
 
+// --json carries what the CAPPED line said, as the document the watch mod
+// reads, and only on the pass that would have printed it.
+func TestPRFeedbackJSONNamesTheCappedPROnce(t *testing.T) {
+	prFeedbackFleet(t, openPR(nil, nil, checkIs("FAILURE")), func() string { return "idle" })
+	pass := func() string {
+		var out strings.Builder
+		if err := prFeedbackCommand([]string{"--max-rounds", "0", "--json"}, &out); err != nil {
+			t.Fatalf("%v; it printed:\n%s", err, out.String())
+		}
+		return out.String()
+	}
+
+	assertGolden(t, "pr-feedback.golden.ts", pass())
+
+	var again prFeedbackJSON
+	if err := json.Unmarshal([]byte(pass()), &again); err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Capped) != 0 {
+		t.Errorf("capped again with nothing new: %+v", again.Capped)
+	}
+}
+
 // --max-rounds 0 routes nothing to the worker: every piece of news is held.
 func TestPRFeedbackMaxRoundsZeroTypesNothing(t *testing.T) {
 	server := prFeedbackFleet(t, openPR(nil, nil, checkIs("FAILURE")), func() string { return "idle" })

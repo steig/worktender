@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -349,5 +350,134 @@ func TestLsAllJSONCarriesReportsWhenAsked(t *testing.T) {
 	}
 	if staffed == 0 {
 		t.Fatal("the fixture has no staffed row, so this test proves nothing")
+	}
+}
+
+// attentionFleet is a repository whose four workers between them take every
+// branch of the attention precedence. Three sit at a herdr "blocked", so the
+// report is what tells their verdicts apart.
+func attentionFleet(t *testing.T) (*herdrtest.Server, string) {
+	t.Helper()
+
+	repo := herdrtest.NewRepo(t)
+	worktrees := []map[string]any{
+		{"path": repo.Root, "label": "repo", "is_bare": false, "is_detached": false,
+			"is_prunable": false, "is_linked_worktree": false, "branch": "main"},
+	}
+	var workspaces []map[string]any
+	panes := map[string]map[string]any{}
+	for i, w := range []struct{ branch, agent string }{
+		{"reported-done", "blocked"},
+		{"reported-blocked", "blocked"},
+		{"at-a-prompt", "blocked"},
+		{"busy", "working"},
+	} {
+		id := fmt.Sprintf("w%d", i+2)
+		worktrees = append(worktrees, map[string]any{"path": repo.AddWorktree(w.branch, w.branch), "label": w.branch,
+			"is_bare": false, "is_detached": false, "is_prunable": false, "is_linked_worktree": true,
+			"branch": w.branch, "open_workspace_id": id})
+		workspaces = append(workspaces, map[string]any{"workspace_id": id, "number": i + 2, "label": w.branch,
+			"focused": false, "pane_count": 1, "tab_count": 1, "active_tab_id": id + ":t1", "agent_status": w.agent})
+		panes[id] = map[string]any{"pane_id": id + ":p1", "workspace_id": id, "tab_id": id + ":t1", "index": 0}
+	}
+
+	server := herdrtest.NewServer(t)
+	server.HandleResult("worktree.list", map[string]any{
+		"type":      "worktree_list",
+		"source":    map[string]any{"repo_key": "k", "repo_name": "repo", "repo_root": repo.Root, "source_checkout_path": repo.Root},
+		"worktrees": worktrees,
+	})
+	server.HandleResult("workspace.list", map[string]any{"type": "workspace_list", "workspaces": workspaces})
+	server.Handle("pane.list", func(params map[string]any) (any, error) {
+		id, _ := params["workspace_id"].(string)
+		return map[string]any{"type": "pane_list", "panes": []map[string]any{panes[id]}}, nil
+	})
+	return server, repo.Root
+}
+
+// lsAttention runs `ls --json` against attentionFleet and returns each row's
+// attention by branch, raw, so a missing key and a null are told apart.
+func lsAttention(t *testing.T, lookup func(string) (wt.Report, error)) map[string]string {
+	t.Helper()
+
+	server, root := attentionFleet(t)
+	var buf bytes.Buffer
+	client := herdrapi.NewWithSocket(server.SocketPath)
+	if err := wt.Ls(client, "", root, nil, wt.Options{JSON: true, LookupReport: lookup}, &buf); err != nil {
+		t.Fatalf("Ls: %v", err)
+	}
+	var document struct {
+		Worktrees []map[string]json.RawMessage `json:"worktrees"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &document); err != nil {
+		t.Fatalf("stdout is not one JSON document: %v\n%s", err, buf.String())
+	}
+	got := map[string]string{}
+	for _, row := range document.Worktrees {
+		var branch string
+		if err := json.Unmarshal(row["branch"], &branch); err != nil {
+			t.Fatal(err)
+		}
+		value, present := row["attention"]
+		if !present {
+			t.Fatalf("%s has no attention key; it must be present even when null:\n%s", branch, buf.String())
+		}
+		got[branch] = string(value)
+	}
+	if len(got) != 5 {
+		t.Fatalf("want 5 rows, got %v:\n%s", got, buf.String())
+	}
+	return got
+}
+
+// What needs a person is decided once, here, rather than by every consumer of
+// the listing. A worker's report outranks herdr's status: a worker that said
+// done and then sat at a prompt is a pull request to review, not a stuck agent.
+func TestLsJSONRanksAReportAboveHerdrsBlocked(t *testing.T) {
+	got := lsAttention(t, func(pane string) (wt.Report, error) {
+		switch pane {
+		case "w2:p1":
+			return wt.Report{Found: true, Status: "done", PR: 4}, nil
+		case "w3:p1":
+			return wt.Report{Found: true, Status: "blocked"}, nil
+		case "w4:p1":
+			return wt.Report{Found: true, Status: "planned"}, nil
+		}
+		return wt.Report{}, nil
+	})
+
+	want := map[string]string{
+		"main":             "null", // no pane, so nothing to ask and nobody to need
+		"reported-done":    `"done"`,
+		"reported-blocked": `"blocked"`,
+		"at-a-prompt":      `"needs-you"`,
+		"busy":             "null",
+	}
+	for branch, w := range want {
+		if got[branch] != w {
+			t.Errorf("%s: attention = %s, want %s", branch, got[branch], w)
+		}
+	}
+}
+
+// A lookup that failed is withheld the same way: the agent herdr has blocked
+// may be a worker whose unread report says done.
+func TestLsJSONWithholdsAttentionWhenTheLookupFails(t *testing.T) {
+	failed := func(string) (wt.Report, error) { return wt.Report{}, errors.New("herdr went away") }
+	for branch, value := range lsAttention(t, failed) {
+		if value != "null" {
+			t.Errorf("%s: attention = %s after a failed lookup, want null", branch, value)
+		}
+	}
+}
+
+// Without --reports the verdict is withheld rather than guessed from herdr
+// alone: "needs-you" there could be a worker whose report says done, and one
+// field must not answer differently depending on a flag.
+func TestLsJSONWithholdsAttentionWithoutReports(t *testing.T) {
+	for branch, value := range lsAttention(t, nil) {
+		if value != "null" {
+			t.Errorf("%s: attention = %s without --reports, want null", branch, value)
+		}
 	}
 }

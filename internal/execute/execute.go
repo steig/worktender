@@ -26,6 +26,7 @@ import (
 	"github.com/steig/worktender/internal/herdrapi"
 	"github.com/steig/worktender/internal/jsonout"
 	"github.com/steig/worktender/internal/reconcile"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/safetext"
 )
 
@@ -486,7 +487,7 @@ func (e *Executor) closeGhost(action reconcile.Action) Result {
 	switch {
 	case err != nil:
 		return skip(fmt.Sprintf("could not re-read the worker's report: %v", err))
-	case !r.Found || r.Status != "done" || r.PR != action.PR:
+	case !r.Found || r.Status != reportstatus.Done || r.PR != action.PR:
 		return skip(fmt.Sprintf("the worker in %s has reported again since the plan was made", action.PaneID))
 	}
 

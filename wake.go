@@ -13,6 +13,7 @@ import (
 	"github.com/steig/worktender/internal/execute"
 	"github.com/steig/worktender/internal/gitx"
 	"github.com/steig/worktender/internal/herdrapi"
+	"github.com/steig/worktender/internal/reportstatus"
 )
 
 // A report is also announced to the coordinator that dispatched the worker, so
@@ -36,7 +37,7 @@ var (
 // wakeEntry is the only shape a queued entry may have: a Unix time, then the
 // slots. The queue is a file in plugin state a worker can write, so what it
 // holds is checked again on the way out rather than trusted.
-var wakeEntry = regexp.MustCompile(`^([0-9]+) #([0-9]+) (planned|blocked|done) pr ([0-9]+|-) sha ([0-9a-f]{7}|-)$`)
+var wakeEntry = regexp.MustCompile(`^([0-9]+) #([0-9]+) (` + reportstatus.Alternation + `) pr ([0-9]+|-) sha ([0-9a-f]{7}|-)$`)
 
 // wakeStale is how old a queued entry may be and still be typed; a line typed
 // hours late reads as news.

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/steig/worktender/internal/gitx"
+	"github.com/steig/worktender/internal/jsonout"
 )
 
 // approve is the human half of clearing an issue for an agent: it shows a
@@ -25,6 +26,10 @@ import (
 // coordinator could not already do with gh; the point is that what gets
 // approved is a payload someone was shown, not a page someone glanced at.
 //
+// --json shows and approves nothing: the payload and its hash as one document,
+// for a caller that puts them in front of a person and comes back with
+// --sha256. A program reading JSON has nobody at the prompt to answer it.
+//
 // The comment is posted before the label: a label without an approval is
 // refused by start, while an approval without a label is merely not queued.
 func approveCommand(args []string, out io.Writer) error {
@@ -35,6 +40,7 @@ func approveCommand(args []string, out io.Writer) error {
 
 	shown := fs.String("sha256", "", "approve only if the payload hashes to this; skips the prompt")
 	pane := fs.Bool("pane", false, "open a pane in the issue's herdr space that asks, instead of asking here")
+	asJSON := jsonFlag(fs)
 
 	positional, err := parseAround(fs, args)
 	if err != nil {
@@ -61,6 +67,10 @@ func approveCommand(args []string, out io.Writer) error {
 		return usagef("--pane opens the prompt for a person to answer; it does not combine with --yes or --sha256, which skip it; %s", approveUsage)
 	}
 
+	if *asJSON && (*yes || *shown != "" || *pane) {
+		return usagef("--json shows the payload and approves nothing; it does not combine with --yes, --sha256 or --pane; %s", approveUsage)
+	}
+
 	if *pane {
 		return approvePane(*repo, number, out)
 	}
@@ -81,6 +91,9 @@ func approveCommand(args []string, out io.Writer) error {
 	payload, hash, _, err := approvalPayload(number, snap.Title, snap.Body)
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		return jsonout.Write(out, approvePreview{Issue: number, Payload: payload, SHA256: hash})
 	}
 
 	fmt.Fprintf(out, "This is exactly what an agent will receive for %s/%s#%d. Read all of it:\n\n", owner, name, number)
@@ -162,6 +175,14 @@ func approvePane(repo string, number int, out io.Writer) error {
 	return nil
 }
 
+// approvePreview is `approve --json`: the payload exactly as an agent would
+// receive it, and the hash --sha256 must be given back to approve it.
+type approvePreview struct {
+	Issue   int    `json:"issue"`
+	Payload string `json:"payload"`
+	SHA256  string `json:"sha256"`
+}
+
 // shellQuote makes s one word to a POSIX shell.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
@@ -173,4 +194,4 @@ var approveInput io.Reader = os.Stdin
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-const approveUsage = "usage: worktender approve <issue> [--repo <path>] [--yes | --sha256 <hex> | --pane]"
+const approveUsage = "usage: worktender approve <issue> [--repo <path>] [--yes | --sha256 <hex> | --pane | --json]"

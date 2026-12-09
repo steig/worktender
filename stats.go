@@ -19,6 +19,7 @@ import (
 
 	"github.com/steig/worktender/internal/execute"
 	"github.com/steig/worktender/internal/jsonout"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/safetext"
 )
 
@@ -92,7 +93,7 @@ type statsDispatch struct {
 func (d *statsDispatch) attempts() int {
 	n := 0
 	for _, r := range d.reports {
-		if r.Status == "done" {
+		if r.Status == reportstatus.Done {
 			n++
 		}
 	}
@@ -357,9 +358,9 @@ func attribute(events []ledgerEvent) []*statsDispatch {
 			}
 			d.reports = append(d.reports, e)
 			switch e.Status {
-			case "done", "blocked":
+			case reportstatus.Done, reportstatus.Blocked:
 				d.live = false
-			case "planned":
+			case reportstatus.Planned:
 				d.live = true
 			}
 			if e.Session != "" && !slices.Contains(d.sessions, e.Session) {
@@ -368,7 +369,7 @@ func attribute(events []ledgerEvent) []*statsDispatch {
 			if e.PR > 0 {
 				d.pr = e.PR
 			}
-			if e.Status == "done" {
+			if e.Status == reportstatus.Done {
 				if at, err := time.Parse(time.RFC3339Nano, e.At); err == nil {
 					d.doneAt = at
 				}

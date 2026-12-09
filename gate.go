@@ -15,6 +15,7 @@ import (
 	"github.com/steig/worktender/internal/gitx"
 	"github.com/steig/worktender/internal/herdrapi"
 	"github.com/steig/worktender/internal/jsonout"
+	"github.com/steig/worktender/internal/reportstatus"
 )
 
 // gateDefaultTimeout bounds a wait nobody supplied a bound for. There is no
@@ -25,7 +26,7 @@ const gateDefaultTimeout = 15 * time.Minute
 // Unwrapped, because a wrapped envelope line is two lines to a parser.
 const gateReadSource = herdrapi.ReadSourceRecentUnwrapped
 
-const gateUsage = "usage: worktender gate --target <agent|pane> | --any <agent|pane>,... [--until planned|blocked|done] [--require-pr | --scout] [--repo <path>] [--timeout 15m] [--dagr] [--json]"
+const gateUsage = "usage: worktender gate --target <agent|pane> | --any <agent|pane>,... [--until " + reportstatus.Alternation + "] [--require-pr | --scout] [--repo <path>] [--timeout 15m] [--dagr] [--json]"
 
 // gateOptions is one gate invocation.
 type gateOptions struct {
@@ -169,7 +170,7 @@ func parseGate(args []string) (gateOptions, error) {
 	}
 	if len(until) == 0 {
 		// The gate's reason for existing is completion, so that is the default.
-		until = statusFlag{"done"}
+		until = statusFlag{reportstatus.Done}
 	}
 	return gateOptions{targets: targets, until: until, requirePR: *requirePR, scout: *scout, repo: *repo, timeout: *timeout, asJSON: *asJSON, dagr: *dagr}, nil
 }
@@ -284,7 +285,7 @@ func runGate(client *herdrapi.Client, opts gateOptions, out io.Writer) error {
 	}
 
 	outcome, evidence, about, released, err := gateWait(client, opts, targets, notes, started, dagr)
-	if err == nil && opts.requirePR && released.status == "done" {
+	if err == nil && opts.requirePR && released.status == reportstatus.Done {
 		if err = gateHead(opts.root, targets[about].name, *released); err != nil {
 			outcome, evidence = gateOutcomeHeadMoved, gateEvidenceVerified
 			if exitCode(err) != exitNeedsHuman {
@@ -292,7 +293,7 @@ func runGate(client *herdrapi.Client, opts gateOptions, out io.Writer) error {
 			}
 		}
 	}
-	if err == nil && opts.scout && released.status == "done" {
+	if err == nil && opts.scout && released.status == reportstatus.Done {
 		rec := scouts[about]
 		relayed := *released
 		relayed.note = scoutNote(rec, released.note)
@@ -716,7 +717,7 @@ func gateExpired(opts gateOptions, targets []gateTarget, waited time.Duration) e
 }
 
 // isBlocked is the one status that ends a wait without releasing it.
-func isBlocked(r report) bool { return r.status == "blocked" }
+func isBlocked(r report) bool { return r.status == reportstatus.Blocked }
 
 // The two channels a report can reach a gate on. Each carries its own counter
 // and the two are never compared.

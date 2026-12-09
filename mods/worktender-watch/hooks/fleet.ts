@@ -22,6 +22,8 @@ type Row = {
   pane_id?: string | null
   agent_status?: string | null
   report?: Report
+  // worktender's verdict on what here needs someone; null with nothing to say.
+  attention?: Signal['kind'] | null
 }
 
 type Repo = { name?: string; worktrees?: Row[] | null }
@@ -70,42 +72,54 @@ export function summarise(doc: LsDoc, self?: string): Summary {
   for (const { row } of rows(doc)) {
     if (!row.agent_status || (self && row.pane_id === self)) continue
     s.total++
-    const reported = row.report?.found ? row.report.status : null
-    if (row.agent_status === 'blocked' || reported === 'blocked') s.blocked++
-    else if (reported === 'done') s.done++
+    if (row.attention === 'done') s.done++
+    else if (row.attention === 'blocked' || row.attention === 'needs-you') s.blocked++
     else if (row.agent_status === 'working') s.working++
     else s.idle++
   }
   return s
 }
 
-// What needs someone right now. A worker's report of done or blocked, and
-// herdr's own `blocked` — an agent stopped at a prompt nobody is there to
-// answer, which is the one state no report will ever follow.
+// Whether this listing came from a worktender older than the watch: it always
+// sends `attention`, null or not, beside a report it looked up. Without it
+// nothing would ever show as needing someone, and the person would not know why.
+export function outdated(doc: LsDoc): boolean {
+  return rows(doc).some(({ row }) => row.report != null && row.attention === undefined)
+}
+
+// What needs someone right now, as worktender's `attention` says: a worker's
+// report of done or blocked, or herdr's own `blocked` — an agent stopped at a
+// prompt nobody is there to answer, which is the one state no report will
+// ever follow.
 export function signals(doc: LsDoc, self?: string): Signal[] {
   const out: Signal[] = []
   for (const { repo, row } of rows(doc)) {
-    if (!row.branch || !row.pane_id) continue
+    const kind = row.attention
+    if (!kind || !row.branch || (kind === 'needs-you' && self && row.pane_id === self)) continue
     const branch = clean(row.branch)
-    const r = row.report
-    const add = (kind: Signal['kind'], pr: number | null) =>
-      out.push({ key: [repo, branch, kind, pr ?? ''].join('\u0000'), repo: clean(repo), branch, kind, pr })
-    if (r?.found && r.status === 'done') add('done', typeof r.pr === 'number' ? r.pr : null)
-    else if (r?.found && r.status === 'blocked') add('blocked', null)
-    else if (row.agent_status === 'blocked' && row.pane_id !== self) add('needs-you', null)
+    const pr = kind === 'done' && typeof row.report?.pr === 'number' ? row.report.pr : null
+    out.push({ key: [repo, branch, kind, pr ?? ''].join('\u0000'), repo: clean(repo), branch, kind, pr })
   }
   return out
 }
 
-// The PRs `worktender pr-feedback` held back from their workers this pass,
-// from its CAPPED lines: `<branch>: PR #<n>: CAPPED after <k> feedback
-// round(s); ...`. A git branch has no space or colon, so the first field is
-// the whole branch. Only the branch (cleaned) and the numbers are kept; the
-// rest of the line is worktender's own prose and is not shown.
+// The PRs `worktender pr-feedback --json` held back from their workers this
+// pass: its `capped` list. Only the branch (cleaned) and the numbers are kept,
+// and an entry missing any of them is dropped rather than guessed at.
 export function capped(stdout: string): { branch: string; pr: number; rounds: number }[] {
+  let doc: unknown
+  try {
+    doc = JSON.parse(stdout)
+  } catch {
+    return []
+  }
+  const list = (doc as { capped?: unknown } | null)?.capped
+  if (!Array.isArray(list)) return []
   const out: { branch: string; pr: number; rounds: number }[] = []
-  for (const m of stdout.matchAll(/^(\S+): PR #(\d+): CAPPED after (\d+) feedback round/gm)) {
-    out.push({ branch: clean(m[1]), pr: Number(m[2]), rounds: Number(m[3]) })
+  for (const c of list) {
+    if (typeof c?.branch === 'string' && Number.isInteger(c.pr) && Number.isInteger(c.rounds)) {
+      out.push({ branch: clean(c.branch), pr: c.pr, rounds: c.rounds })
+    }
   }
   return out
 }
@@ -171,15 +185,20 @@ export function fresh(current: Signal[], seen: readonly string[]): Signal[] {
   return current.filter(s => !known.has(s.key))
 }
 
-// What `worktender approve <issue>` printed before it asked: the payload, then
-// a `sha256: <hex>` line, which is the hash `--sha256` must be given back.
-// Null when there is no such line, so a caller never offers to approve what it
-// cannot name. The last line wins: the issue text is prefixed "| " in the
-// payload, but only the final line is worktender's own.
-export function parseApprovalOutput(stdout: string): { payload: string; sha256: string } | null {
-  let found: { index: number; sha256: string } | null = null
-  for (const m of stdout.matchAll(/^sha256: ([0-9a-f]{64})$/gm)) found = { index: m.index, sha256: m[1] }
-  return found ? { payload: stdout.slice(0, found.index), sha256: found.sha256 } : null
+// What `worktender approve <issue> --json` showed: the payload an agent would
+// receive, and the hash `--sha256` must be given back. Null unless it is that
+// document, for that issue, with a well-formed hash, so a caller never offers
+// to approve what it cannot name.
+export function parseApprovePreview(stdout: string, issue: string): { payload: string; sha256: string } | null {
+  let doc: { issue?: unknown; payload?: unknown; sha256?: unknown } | null
+  try {
+    doc = JSON.parse(stdout)
+  } catch {
+    return null
+  }
+  if (!doc || doc.issue !== Number(issue) || typeof doc.payload !== 'string') return null
+  if (typeof doc.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(doc.sha256)) return null
+  return { payload: doc.payload, sha256: doc.sha256 }
 }
 
 // Text from a failed or odd `approve` run, made safe to print in a pane: escape

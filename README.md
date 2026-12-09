@@ -606,8 +606,10 @@ instead.
 | `Worktender: sync worktrees` | Opens a workspace for any worktree that lacks one, and starts an agent in any workspace sitting idle as a bare shell. Never removes anything. |
 | `Worktender: prune (list)` | Reports which worktrees look finished and which were spared, and why. Changes nothing. |
 | `Worktender: prune (apply)` | Actually removes them, and their local branches. |
+| `Worktender: what needs me` | Opens an overlay pane listing the worktrees whose worker reported done or blocked, or is stopped at a prompt. Enter lists again; `q` closes it. See [watching the fleet](docs/watch.md#without-claude-code). |
 
-Output lands in `herdr plugin log list --plugin steig.worktender`.
+Output lands in `herdr plugin log list --plugin steig.worktender`. `what needs
+me` shows its list in its own pane; only an error opening it reaches the log.
 
 `prune` and `prune-apply` are two actions rather than one with a confirmation,
 because a plugin action has no prompt surface — there is nowhere to ask "are you

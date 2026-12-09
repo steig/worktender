@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/steig/worktender/internal/gitx"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/safetext"
 )
 
@@ -164,7 +165,7 @@ func escapeFigure(k, n int) string {
 func (d *statsDispatch) sinceProgress() (int, bool) {
 	var done time.Time
 	for _, r := range d.reports {
-		if r.Status != "done" {
+		if r.Status != reportstatus.Done {
 			continue
 		}
 		if at, err := time.Parse(time.RFC3339Nano, r.At); err == nil {

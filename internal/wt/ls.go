@@ -14,6 +14,7 @@ import (
 	"github.com/steig/worktender/internal/gitx"
 	"github.com/steig/worktender/internal/herdrapi"
 	"github.com/steig/worktender/internal/jsonout"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/safetext"
 )
 
@@ -568,6 +569,10 @@ func renderHeader(w io.Writer, cols Columns, indent string) {
 	fmt.Fprintln(w, strings.Join(cells, "\t"))
 }
 
+// noRepositories is what a cross-repository view prints when herdr has nothing
+// open to read.
+const noRepositories = "no repositories: herdr has no worktree workspaces open"
+
 // RenderRepos writes a cross-repository listing: a line naming the repository,
 // then its rows indented beneath it. Grouped rather than given a repository
 // column because a repository that could not be read has no rows to hang the
@@ -583,7 +588,7 @@ func renderHeader(w io.Writer, cols Columns, indent string) {
 // read is never skipped.
 func RenderRepos(w io.Writer, repos []Repo, opts Options) error {
 	if len(repos) == 0 {
-		fmt.Fprintln(w, "no repositories: herdr has no worktree workspaces open")
+		fmt.Fprintln(w, noRepositories)
 		return nil
 	}
 
@@ -857,7 +862,14 @@ type RowJSON struct {
 	// Report is null when no lookup ran: --reports was not passed, or this
 	// worktree has no pane for a report to be attached to.
 	Report *ReportJSON `json:"report"`
-	Dir    string      `json:"dir"`
+	// Attention is what on this row needs a person, decided here so every
+	// consumer reads one verdict instead of re-deriving it: "done" or
+	// "blocked" from the worker's report, else "needs-you" when herdr has the
+	// agent stopped at a prompt. Null when nothing does, when the row has no
+	// branch or pane, and when no report lookup ran — a herdr "blocked" beside
+	// a report nobody read may be a worker that already said done.
+	Attention *string `json:"attention"`
+	Dir       string  `json:"dir"`
 	// Ghost is true on a row that is a herdr workspace rather than a worktree:
 	// herdr holds it open on a checkout git's worktree list does not have.
 	// `branch` is null on such a row because there is no checkout left to have
@@ -910,6 +922,24 @@ func reportJSONFor(r *Report) *ReportJSON {
 	return out
 }
 
+// attention ranks a worker's own report above herdr's agent status: the report
+// says what it finished or why it stopped, and the prompt it may be sitting at
+// afterwards is the less useful thing to tell a person.
+func attention(row Row) string {
+	// A lookup that failed is a report nobody read, the same as no lookup:
+	// the worker may have said done, so herdr's blocked is no verdict.
+	if row.Branch == "" || row.PaneID == "" || row.Report == nil || row.Report.Err != nil {
+		return ""
+	}
+	if r := row.Report; r.Found && (r.Status == reportstatus.Done || r.Status == reportstatus.Blocked) {
+		return r.Status
+	}
+	if row.AgentStatus == string(herdrapi.AgentStatusBlocked) {
+		return "needs-you"
+	}
+	return ""
+}
+
 // PRJSON is a pull request lookup's answer.
 type PRJSON struct {
 	// State is null when the branch has no pull request, and meaningless when
@@ -937,6 +967,7 @@ func JSON(rows []Row) []RowJSON {
 			AgentStatusSeq:  row.AgentStatusSeq,
 			AgentLastActive: lastActiveJSON(row.AgentLastActive),
 			Report:          reportJSONFor(row.Report),
+			Attention:       jsonout.String(attention(row)),
 			PR:              prJSON(row.PR),
 			Dir:             row.Dir,
 			Ghost:           row.Ghost,

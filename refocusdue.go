@@ -191,10 +191,7 @@ type refocusTick struct {
 // Named by a hash of the worktree path, which is the one key that is unique
 // and stable for the life of a worker.
 func refocusTickPath(top string) (string, error) {
-	base := stateDir()
-	if base == "" {
-		base = defaultStateDir()
-	}
+	base := pluginStateDir()
 	if base == "" {
 		return "", withCode(exitEnvironment, errors.New(
 			"no plugin state directory: HERDR_PLUGIN_STATE_DIR is unset and no default location could be derived"))

@@ -18,6 +18,7 @@ import (
 	"github.com/steig/worktender/internal/herdrapi"
 	"github.com/steig/worktender/internal/jsonout"
 	"github.com/steig/worktender/internal/reconcile"
+	"github.com/steig/worktender/internal/reportstatus"
 	"github.com/steig/worktender/internal/roles"
 	"github.com/steig/worktender/internal/safetext"
 )
@@ -538,7 +539,7 @@ var reviewAwait = awaitReviewer
 // Until done only, so a blocked reviewer ends the wait the way a blocked
 // worker ends a gate, and planned is progress.
 func awaitReviewer(client *herdrapi.Client, pane string, timeout time.Duration, notes io.Writer) (string, *report, error) {
-	opts := gateOptions{targets: []string{pane}, until: []string{"done"}, timeout: timeout, metadataOnly: true}
+	opts := gateOptions{targets: []string{pane}, until: []string{reportstatus.Done}, timeout: timeout, metadataOnly: true}
 	started := time.Now()
 	targets, err := resolveTargets(client, opts.targets)
 	if err != nil {
@@ -661,10 +662,7 @@ func reviewWorktree(client *herdrapi.Client, root, branch string) (checkout, wor
 // reviewInputsRoot is where review keeps what it hands reviewers: the
 // plugin's state directory, which no worktree contains.
 func reviewInputsRoot() (string, error) {
-	base := stateDir()
-	if base == "" {
-		base = defaultStateDir()
-	}
+	base := pluginStateDir()
 	if base == "" {
 		return "", withCode(exitEnvironment, errors.New(
 			"no plugin state directory for the review inputs: HERDR_PLUGIN_STATE_DIR is unset and no default location could be derived"))

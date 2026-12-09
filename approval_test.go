@@ -423,6 +423,47 @@ func TestApproveSha256Match(t *testing.T) {
 	}
 }
 
+// --json is the preview the watch mod shows: the payload and the hash, and
+// nothing approved, even with "yes" waiting on stdin. The hash it gives is one
+// --sha256 accepts, and the document is the mod's golden file byte for byte.
+func TestApproveJSONShowsAndApprovesNothing(t *testing.T) {
+	repo := herdrtest.NewRepo(t)
+	gh := newFakeGitHub(t, readyMeta, snapshotJSON(t, readyTitle, readyBody), nil)
+	previous := approveInput
+	approveInput = strings.NewReader("yes\n")
+	t.Cleanup(func() { approveInput = previous })
+
+	var out strings.Builder
+	if err := approveCommand([]string{"42", "--json", "--repo", repo.Root}, &out); err != nil {
+		t.Fatalf("approve --json: %v", err)
+	}
+	if gh.read("posted") != "" || strings.Contains(gh.read("calls"), "issue edit") {
+		t.Fatalf("approve --json approved something:\n%s", gh.read("calls"))
+	}
+	assertGolden(t, "approve.golden.ts", out.String())
+
+	var preview approvePreview
+	if err := json.Unmarshal([]byte(out.String()), &preview); err != nil {
+		t.Fatalf("not one JSON document: %v\n%s", err, out.String())
+	}
+	payload, _, _, _ := approvalPayload(42, readyTitle, readyBody)
+	if preview.Issue != 42 || preview.Payload != payload {
+		t.Errorf("preview = %+v, want #42 with the payload an agent receives", preview)
+	}
+	if err := approveCommand([]string{"42", "--sha256", preview.SHA256, "--repo", repo.Root}, &strings.Builder{}); err != nil {
+		t.Fatalf("approve --sha256 refused the hash --json gave: %v", err)
+	}
+	if gh.read("posted") != approvalCommentPrefix+preview.SHA256 {
+		t.Errorf("posted %q, want the approval of the previewed hash", gh.read("posted"))
+	}
+
+	for _, other := range []string{"--yes", "--pane"} {
+		if err := approveCommand([]string{"42", "--json", other, "--repo", repo.Root}, &strings.Builder{}); exitCode(err) != exitUsage {
+			t.Errorf("--json with %s: want a usage error; got %v", other, err)
+		}
+	}
+}
+
 // An issue edited since it was shown hashes differently: nothing is approved.
 func TestApproveSha256Mismatch(t *testing.T) {
 	repo := herdrtest.NewRepo(t)
